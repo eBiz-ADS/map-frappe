@@ -6,6 +6,7 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "type",
   "petitioner",
   "full_name",
   "date"
@@ -28,13 +29,19 @@
    "fieldtype": "Link",
    "label": "Petitioner",
    "options": "Petitioners List"
+  },
+  {
+   "fieldname": "type",
+   "fieldtype": "Select",
+   "label": "Type",
+   "options": "Proficiency Exam (1st Degree)\nProficiency Exam (2nd Degree)\nProficiency Exam (3rd Degree)"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-08-17 13:33:43.567640",
+ "modified": "2026-11-18 21:19:36.929912",
  "modified_by": "Administrator",
  "module": "Masonic Administration Platform",
  "name": "Proficiency Exam MMR",
