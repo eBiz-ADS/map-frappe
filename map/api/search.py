@@ -18,6 +18,122 @@ def normalize_date(date_str: str) -> str:
             return f"{yyyy}-{mm}-{dd}"
     return date_str  # return unchanged if not matching
 
+MEMBERSHIP_KEYWORDS = {
+    "HONORARY": [
+        "HONORARY CERT",
+        "HM CERT",
+        "HON CERT",
+        "HONORARY MEMBER",
+    ],
+    "PLURAL": [
+        "DUAL",
+        "PLURAL",
+    ],
+    "CHARTER": [
+        "CHARTER",
+    ],
+    "AFFILIATED": [
+        "AFFILIATED",
+    ],
+}
+
+# Determines which type takes priority when multiple types match.
+MEMBERSHIP_PRIORITY = [
+    "HONORARY",
+    "PLURAL",
+    "CHARTER",
+    "AFFILIATED",
+]
+
+# Which service-record types should qualify a member for this lodge's results?
+SERVICE_RECORD_ELIGIBILITY_TYPES = [
+    "HONORARY",
+]
+
+def build_keyword_condition(column, keywords):
+    if not keywords:
+        return "1 = 0", []
+
+    conditions = [
+        f"UPPER(COALESCE({column}, '')) LIKE %s"
+        for _ in keywords
+    ]
+
+    params = [
+        f"%{keyword.upper()}%"
+        for keyword in keywords
+    ]
+
+    return f"({' OR '.join(conditions)})", params
+
+
+def build_membership_type_sql():
+    cases = []
+    params = []
+
+    for membership_type in MEMBERSHIP_PRIORITY:
+        keywords = MEMBERSHIP_KEYWORDS[membership_type]
+
+        lodge_condition, lodge_params = build_keyword_condition(
+            "l.lodge_type",
+            keywords,
+        )
+
+        service_condition, service_params = build_keyword_condition(
+            "msr.record_value",
+            keywords,
+        )
+
+        cases.append(f"""
+            WHEN (
+                EXISTS (
+                    SELECT 1
+                    FROM `tabLodges` l
+                    WHERE l.parent = `tabMembers`.name
+                    AND l.lodge_no = %s
+                    AND {lodge_condition}
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM `tabMasonic Service Records` msr
+                    WHERE msr.parent = `tabMembers`.name
+                    AND msr.lodge_no = %s
+                    AND {service_condition}
+                )
+            )
+            THEN '{membership_type}'
+        """)
+
+        params.extend([
+            None,
+            *lodge_params,
+            None,
+            *service_params,
+        ])
+
+    sql = f"""
+        CASE
+            {' '.join(cases)}
+            WHEN `tabMembers`.lodge = %s THEN 'REGULAR'
+            ELSE NULL
+        END
+    """
+
+    # Parameter for the final primary-lodge comparison
+    params.append(None)
+
+    return sql, params
+
+membership_type_sql, membership_type_template_params = (
+    build_membership_type_sql()
+)
+
+def get_membership_type_params(lodge_no):
+    return [
+        lodge_no if value is None else value
+        for value in membership_type_template_params
+    ]
+    
 @frappe.whitelist()
 def search_members(
     filters: str = "[]",
@@ -26,6 +142,151 @@ def search_members(
     limit_start: int = 0,
     order_by: str = None,
 ):
+
+    # old_membership_type_sql = """
+    #     CASE
+    #         WHEN (
+    #             EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabLodges` l
+    #                 WHERE l.parent = `tabMembers`.name
+    #                 AND l.lodge_no = %s
+    #                 AND (
+    #                     UPPER(l.lodge_type) LIKE '%%HONORARY CERT%%'
+    #                     OR UPPER(l.lodge_type) LIKE '%%HM CERT%%'
+    #                     OR UPPER(l.lodge_type) LIKE '%%HON CERT%%'
+    #                 )
+    #             )
+    #             OR EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabMasonic Service Records` msr
+    #                 WHERE msr.parent = `tabMembers`.name
+    #                 AND msr.lodge_no = %s
+    #                 AND (
+    #                     UPPER(msr.record_value) LIKE '%%HONORARY CERT%%'
+    #                     OR UPPER(msr.record_value) LIKE '%%HM CERT%%'
+    #                     OR UPPER(msr.record_value) LIKE '%%HON CERT%%'
+    #                 )
+    #             )
+    #         ) THEN 'HONORARY'
+
+    #         WHEN (
+    #             EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabLodges` l
+    #                 WHERE l.parent = `tabMembers`.name
+    #                 AND l.lodge_no = %s
+    #                 AND UPPER(l.lodge_type) LIKE '%%DUAL%%'
+    #             )
+    #             OR EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabMasonic Service Records` msr
+    #                 WHERE msr.parent = `tabMembers`.name
+    #                 AND msr.lodge_no = %s
+    #                 AND UPPER(msr.record_value) LIKE '%%DUAL%%'
+    #             )
+    #         ) THEN 'PLURAL'
+
+    #         WHEN (
+    #             EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabLodges` l
+    #                 WHERE l.parent = `tabMembers`.name
+    #                 AND l.lodge_no = %s
+    #                 AND UPPER(l.lodge_type) LIKE '%%CHARTER%%'
+    #             )
+    #             OR EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabMasonic Service Records` msr
+    #                 WHERE msr.parent = `tabMembers`.name
+    #                 AND msr.lodge_no = %s
+    #                 AND UPPER(msr.record_value) LIKE '%%CHARTER%%'
+    #             )
+    #         ) THEN 'CHARTER'
+
+    #         WHEN (
+    #             EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabLodges` l
+    #                 WHERE l.parent = `tabMembers`.name
+    #                 AND l.lodge_no = %s
+    #                 AND UPPER(l.lodge_type) LIKE '%%AFFILIATED%%'
+    #             )
+    #             OR EXISTS (
+    #                 SELECT 1
+    #                 FROM `tabMasonic Service Records` msr
+    #                 WHERE msr.parent = `tabMembers`.name
+    #                 AND msr.lodge_no = %s
+    #                 AND UPPER(msr.record_value) LIKE '%%AFFILIATED%%'
+    #             )
+    #         ) THEN 'AFFILIATED'
+
+    #         ELSE 'REGULAR'
+    #     END
+    # """
+    
+    # if not order_by:
+    #     order_by_sql = """
+    #         CASE
+    #             WHEN `overall_status` = 'ACTIVE' THEN 0
+    #             ELSE 1
+    #         END,
+    #         `last_name` ASC,
+    #         `first_name` ASC
+    #     """
+    # else:
+    #     allowed_sort_fields = {
+    #         "last_name": "`last_name`",
+    #         "first_name": "`first_name`",
+    #         "full_name": "`full_name`",
+    #         "overall_status": "`overall_status`",
+    #         "membership_type": membership_type_sql,
+    #         "masonic_years": """
+    #             TIMESTAMPDIFF(YEAR, `date_raised`, CURDATE())
+    #         """,
+    #     }
+    #     # Example: "last_name asc"
+    #     parts = order_by.strip().split()
+
+    #     field = parts[0]
+    #     direction = parts[1].upper() if len(parts) > 1 else "ASC"
+
+    #     if field not in allowed_sort_fields:
+    #         frappe.throw("Invalid sort field")
+
+    #     if direction not in {"ASC", "DESC"}:
+    #         frappe.throw("Invalid sort direction")
+
+    #     order_by_sql = f"{allowed_sort_fields[field]} {direction}"
+
+    # ============================================================
+    # LOAD FILTERS
+    # ============================================================
+
+    try:
+        filters_list = json.loads(filters)
+    except Exception:
+        filters_list = []
+
+    if not isinstance(filters_list, list):
+        filters_list = []
+
+
+    target_lodge_no = next(
+        (
+            f[2]
+            for f in filters_list
+            if isinstance(f, list)
+            and len(f) >= 5
+            and str(f[0]).lower().strip() == "other_lodge_no"
+            and str(f[1]).upper().strip() == "="
+            and f[4] == "lodge_membership"
+        ),
+        None,
+    )
+
+    order_by_params = []
+
     if not order_by:
         order_by_sql = """
             CASE
@@ -41,63 +302,40 @@ def search_members(
             "first_name": "`first_name`",
             "full_name": "`full_name`",
             "overall_status": "`overall_status`",
-            "membership_type": """
-                CASE
-                    WHEN EXISTS (
-                        SELECT 1
-                        FROM `tabLodges` l
-                        WHERE l.parent = `tabMembers`.name
-                        AND l.lodge_type IN ('DUAL', 'DUAL LODGE')
-                    ) THEN 'PLURAL'
-                    WHEN EXISTS (
-                        SELECT 1
-                        FROM `tabLodges` l
-                        WHERE l.parent = `tabMembers`.name
-                        AND l.lodge_type IN ('HONORARY', 'HONORARY LODGE')
-                    ) THEN 'HONORARY'
-                    WHEN EXISTS (
-                        SELECT 1
-                        FROM `tabLodges` l
-                        WHERE l.parent = `tabMembers`.name
-                        AND l.lodge_type IN ('CHARTER', 'CHARTER LODGE')
-                    ) THEN 'CHARTER'
-                    WHEN EXISTS (
-                        SELECT 1
-                        FROM `tabLodges` l
-                        WHERE l.parent = `tabMembers`.name
-                        AND l.lodge_type IN ('AFFILIATED', 'AFFILIATED LODGE')
-                    ) THEN 'AFFILIATED'
-                    ELSE 'REGULAR'
-                END
-            """,
             "masonic_years": """
                 TIMESTAMPDIFF(YEAR, `date_raised`, CURDATE())
             """,
         }
-        # Example: "last_name asc"
+
         parts = order_by.strip().split()
 
-        field = parts[0]
+        field = parts[0].lower()
         direction = parts[1].upper() if len(parts) > 1 else "ASC"
-
-        if field not in allowed_sort_fields:
-            frappe.throw("Invalid sort field")
 
         if direction not in {"ASC", "DESC"}:
             frappe.throw("Invalid sort direction")
 
-        order_by_sql = f"{allowed_sort_fields[field]} {direction}"
-    # ============================================================
-    # LOAD FILTERS
-    # ============================================================
+        if field == "membership_type":
 
-    try:
-        filters_list = json.loads(filters)
-    except Exception:
-        filters_list = []
+            if not target_lodge_no:
+                frappe.throw(
+                    "Sorting membership_type requires an other_lodge_no filter"
+                )
 
-    if not isinstance(filters_list, list):
-        filters_list = []
+            order_by_sql = f"""
+                {membership_type_sql} {direction},
+                `last_name` ASC,
+                `first_name` ASC
+            """
+
+            order_by_params = get_membership_type_params(target_lodge_no)
+
+        elif field in allowed_sort_fields:
+
+            order_by_sql = allowed_sort_fields[field]
+
+        else:
+            frappe.throw("Invalid sort field")
 
     where_clauses = []
     params = []
@@ -167,11 +405,24 @@ def search_members(
         """
     }
 
+    def build_keyword_condition(column, keywords):
+        if not keywords:
+            return "1 = 0", []
+
+        conditions = [
+            f"UPPER(COALESCE({column}, '')) LIKE %s"
+            for _ in keywords
+        ]
+
+        params = [f"%{keyword.upper()}%" for keyword in keywords]
+
+        return f"({' OR '.join(conditions)})", params
+
     # ============================================================
     # BUILD VALUE CONDITION
     # ============================================================
 
-    def build_condition(column_sql, condition, value):
+    def build_condition(column_sql, condition, value, *field_params):
         condition_upper = str(condition).upper().strip()
 
         if condition_upper not in allowed_operators:
@@ -182,7 +433,6 @@ def search_members(
         # -----------------------------------------
         # IN / NOT IN
         # -----------------------------------------
-
         if condition_upper in {"IN", "NOT IN"}:
 
             if isinstance(value, list):
@@ -190,19 +440,18 @@ def search_members(
                 if not value:
                     return None, []
 
-                placeholders = ", ".join(
-                    ["%s"] * len(value)
-                )
+                placeholders = ", ".join(["%s"] * len(value))
 
                 return (
                     f"{column_sql} {condition_upper} ({placeholders})",
-                    value
+                    list(field_params) + value
                 )
 
             return (
                 f"{column_sql} {condition_upper} (%s)",
-                [value]
+                list(field_params) + [value]
             )
+
 
         # -----------------------------------------
         # IS / IS NOT
@@ -212,7 +461,7 @@ def search_members(
 
             return (
                 f"{column_sql} {condition_upper} {value}",
-                []
+                list(field_params)
             )
 
         # -----------------------------------------
@@ -221,9 +470,20 @@ def search_members(
 
         return (
             f"{column_sql} {condition} %s",
-            [value]
+            list(field_params) + [value]
         )
 
+    # ============================================================
+    # BUILD MEMBERSHIP TYPE CONDITION
+    # ============================================================
+
+    def build_membership_type_condition(condition, value, lodge_no):
+        return build_condition(
+            membership_type_sql,
+            condition,
+            value,
+            *get_membership_type_params(lodge_no),
+        )
     # ============================================================
     # BUILD CHILD CONDITION
     # ============================================================
@@ -269,9 +529,19 @@ def search_members(
     # BUILD PARENT CONDITION
     # ============================================================
 
-    def build_parent_condition(field, condition, value):
+    def build_parent_condition(field, condition, value, lodge_no=None):
         normalized_field = field.lower().strip()
 
+        # Membership type
+        if normalized_field == "membership_type":
+            if not lodge_no:
+                return None, []
+
+            return build_membership_type_condition(
+                condition,
+                value,
+                lodge_no
+            )
         # Special inactive handling
         if (
             normalized_field == "overall_status"
@@ -291,6 +561,14 @@ def search_members(
                 inactive_statuses,
             )
 
+        # # Calculated membership type
+        # if normalized_field == "membership_type":
+        #     return build_condition(
+        #         membership_type_sql,
+        #         condition,
+        #         value
+        # )
+
         # Calculated fields
         if normalized_field in calculated_fields:
             return build_condition(
@@ -299,14 +577,6 @@ def search_members(
                 value
             )
         
-        # Calculated fields
-        if normalized_field in calculated_fields:
-            return build_condition(
-                calculated_fields[normalized_field],
-                condition,
-                value
-            )
-
 
         # Date fields
         if normalized_field in date_fields:
@@ -415,6 +685,48 @@ def search_members(
             params.extend(sql_params)
 
     # ============================================================
+    # DETECT EXPLICIT MEMBERSHIP TYPE FILTER
+    # ============================================================
+
+    other_lodge_type_filters = [
+        f for f in filters_list
+        if isinstance(f, list)
+        and len(f) >= 3
+        and str(f[0]).lower().strip() == "other_lodge_type"
+        and str(f[1]).upper().strip() == "IN"
+    ]
+
+    # The first filter is the default allowed membership types.
+    # A second filter means the user explicitly selected a type.
+    has_explicit_membership_filter = len(other_lodge_type_filters) > 1
+
+    selected_membership_values = []
+
+    if has_explicit_membership_filter:
+        selected_value = other_lodge_type_filters[-1][2]
+
+        selected_membership_values = (
+            selected_value
+            if isinstance(selected_value, list)
+            else [selected_value]
+        )
+
+    # Determine whether HONORARY service records should qualify.
+    include_honorary_service_records = (
+        not has_explicit_membership_filter
+        or any(
+            (
+                "HONORARY" in str(value).upper()
+                or str(value).upper().strip() in {
+                    "HM CERT",
+                    "HON CERT",
+                }
+            )
+            for value in selected_membership_values
+        )
+    )
+
+    # ============================================================
     # PROCESS GROUPS
     #
     # Example:
@@ -445,14 +757,28 @@ def search_members(
         parent_filters = []
         child_filters_by_table = {}
 
+        other_lodge_no = next(
+            (
+                item["value"]
+                for item in group_filters
+                if item["field"].lower().strip() == "other_lodge_no"
+                and str(item["condition"]).upper().strip() == "="
+            ),
+            None,
+        )
         # -----------------------------------------
         # Separate parent and child filters
         # -----------------------------------------
 
+        membership_type_filters = []
         for item in group_filters:
-
             field = item["field"]
             normalized_field = field.lower().strip()
+
+            # Membership type is calculated, not a direct child-table field.
+            if normalized_field == "other_lodge_type":
+                membership_type_filters.append(item)
+                continue
 
             if normalized_field in child_field_map:
 
@@ -469,7 +795,6 @@ def search_members(
                 })
 
             else:
-
                 parent_filters.append(item)
 
         group_parts = []
@@ -484,7 +809,8 @@ def search_members(
             sql, sql_params = build_parent_condition(
                 item["field"],
                 item["condition"],
-                item["value"]
+                item["value"],
+                other_lodge_no
             )
 
             if sql:
@@ -533,9 +859,30 @@ def search_members(
 
                 if condition in {"IN", "NOT IN"}:
 
-                    if isinstance(value, list):
+                    if normalized_field == "other_lodge_type" and isinstance(value, list):
 
-                        # Empty IN list should not produce invalid SQL
+                        if not value:
+                            continue
+
+                        like_conditions = []
+
+                        for item_value in value:
+                            like_conditions.append(
+                                f"{column_sql} LIKE %s"
+                            )
+
+                            child_params.append(
+                                f"%{item_value}%"
+                            )
+
+                        operator = "OR" if condition == "IN" else "AND"
+
+                        child_conditions.append(
+                            f"({' {} '.format(operator).join(like_conditions)})"
+                        )
+
+                    elif isinstance(value, list):
+
                         if not value:
                             continue
 
@@ -544,8 +891,7 @@ def search_members(
                         )
 
                         child_conditions.append(
-                            f"{column_sql} {condition} "
-                            f"({placeholders})"
+                            f"{column_sql} {condition} ({placeholders})"
                         )
 
                         child_params.extend(value)
@@ -557,7 +903,6 @@ def search_members(
                         )
 
                         child_params.append(value)
-
                 # -----------------------------------------
                 # Normal condition
                 # -----------------------------------------
@@ -591,6 +936,44 @@ def search_members(
                 )
 
         # -----------------------------------------
+        # Include members with matching HONORARY
+        # Masonic Service Records
+        # -----------------------------------------
+
+        if (
+            other_lodge_no is not None
+            and include_honorary_service_records
+        ):
+
+            eligibility_keywords = [
+                keyword
+                for membership_type in SERVICE_RECORD_ELIGIBILITY_TYPES
+                for keyword in MEMBERSHIP_KEYWORDS[membership_type]
+            ]
+
+            service_condition, service_params = build_keyword_condition(
+                "msr.record_value",
+                eligibility_keywords,
+            )
+
+            service_exists = f"""
+                EXISTS (
+                    SELECT 1
+                    FROM `tabMasonic Service Records` msr
+                    WHERE msr.parent = `tabMembers`.name
+                    AND msr.lodge_no = %s
+                    AND {service_condition}
+                )
+            """
+
+            group_parts.append(service_exists)
+
+            group_params.extend([
+                other_lodge_no,
+                *service_params,
+            ])
+
+        # -----------------------------------------
         # Combine group
         #
         # Parent filters are OR'd with child EXISTS.
@@ -609,6 +992,22 @@ def search_members(
             where_clauses.append(group_sql)
             params.extend(group_params)
 
+    for item in membership_type_filters:
+
+        if not target_lodge_no:
+            frappe.throw(
+                "Filtering membership type requires an other_lodge_no filter"
+            )
+
+        sql, sql_params = build_membership_type_condition(
+            item["condition"],
+            item["value"],
+            target_lodge_no,
+        )
+
+        if sql:
+            where_clauses.append(sql)
+            params.extend(sql_params)
     # ============================================================
     # SEARCH
     # ============================================================
@@ -691,7 +1090,7 @@ def search_members(
             WHERE {where_sql}
             ORDER BY {order_by_sql}
             """,
-            params,
+            params + order_by_params,
             as_dict=True,
         )
 
@@ -711,7 +1110,7 @@ def search_members(
             ORDER BY {order_by_sql}
             LIMIT %s OFFSET %s
             """,
-            params + [
+            params + order_by_params + [
                 int(limit),
                 int(limit_start or 0),
             ],
@@ -821,32 +1220,59 @@ def search_members(
             member_lodges = lodges_map.get(row["name"], [])
             row["lodges"] = member_lodges
 
-            # Find the matching other lodge type
-            matching_lodge = next(
-                (
-                    lodge for lodge in member_lodges
-                    if lodge.get("lodge_type") in allowed_lodge_types
-                    and lodge.get("lodge_no") == next(
-                        (
-                            f[2] for f in membership_filters
-                            if str(f[0]).lower().strip() == "other_lodge_no"
-                            and str(f[1]).strip() == "="
-                        ),
-                        None,
-                    )
-                ),
-                None,
-            )
+            # Determine membership type from both tables
+            # Determine membership type for the specific lodge
 
-            if matching_lodge:
-                if matching_lodge["lodge_type"] == "DUAL":
-                    membership_type = "PLURAL"
-                else:
-                    membership_type = matching_lodge["lodge_type"]
-            else:
+            matching_lodges = [
+                lodge
+                for lodge in member_lodges
+                if str(lodge.get("lodge_no")) == str(target_lodge_no)
+            ]
+
+            matching_records = [
+                record
+                for record in records_map.get(row["name"], [])
+                if str(record.get("lodge_no")) == str(target_lodge_no)
+            ]
+
+            lodge_types = [
+                (lodge.get("lodge_type") or "").upper()
+                for lodge in matching_lodges
+            ]
+
+            service_record_values = [
+                (record.get("record_value") or "").upper()
+                for record in matching_records
+            ]
+
+            all_membership_values = lodge_types + service_record_values
+
+            membership_type = None
+
+            # Special membership types take priority.
+            for candidate_type in MEMBERSHIP_PRIORITY:
+
+                keywords = MEMBERSHIP_KEYWORDS[candidate_type]
+
+                if any(
+                    keyword in value
+                    for value in all_membership_values
+                    for keyword in keywords
+                ):
+                    membership_type = candidate_type
+                    break
+
+            # REGULAR only applies when the member's primary lodge
+            # matches the target lodge and no special type was found.
+            if (
+                membership_type is None
+                and target_lodge_no is not None
+                and str(row.get("lodge")) == str(target_lodge_no)
+            ):
                 membership_type = "REGULAR"
 
             row["membership_type"] = membership_type
+            
         # -----------------------------------------
         # Meeting and Attendance
         # -----------------------------------------
@@ -1523,10 +1949,14 @@ def get_date_applied_case_circular():
 
     return f"(date_applied BETWEEN '{start_date}' AND '{end_date}')"
 
-
 @frappe.whitelist()
-def search_petition(filters: str = "[]", search: str = "", limit: int = None,
-                   limit_start: int = 0, order_by: str = "name asc"):
+def search_petition(
+    filters: str = "[]",
+    search: str = "",
+    limit: int = None,
+    limit_start: int = 0,
+    order_by: str = "last_name asc"
+):
     # -------------------------------
     # Load filters
     # -------------------------------
@@ -1539,183 +1969,362 @@ def search_petition(filters: str = "[]", search: str = "", limit: int = None,
     params = []
 
     # -------------------------------
+    # Allowed parent fields
+    # -------------------------------
+    parent_field_map = {
+        "name": "p.name",
+        "status": "p.status",
+        "type": "p.type",
+        "petitioner": "p.petitioner",
+        "petitioner_name": "p.petitioner_name",
+        "member": "p.member",
+        "member_name": "p.member_name",
+        "new_lodge": "p.new_lodge",
+        "new_lodge_no": "p.new_lodge_no",
+        "new_lodge_name": "p.new_lodge_name",
+        "creation": "p.creation",
+        "presented": "p.presented",
+        "elected": "p.elected",
+        "date_of_birth": "p.date_of_birth",
+        "date_published": "p.date_published",
+        "residence_address": "p.residence_address",
+        "occupation": "p.occupation",
+    }
+
+    # -------------------------------
     # Child Table Field Mapping
     # -------------------------------
     child_field_map = {
-        # Payment child table fields
         "date_of_birth": ("tabPetitioners List", "date_of_birth"),
     }
 
     # -------------------------------
-    # Process each filter (AND conditions)
+    # Allowed filter operators
+    # -------------------------------
+    allowed_operators = {
+        "=", "!=", "<>", ">", "<", ">=", "<=",
+        "LIKE", "NOT LIKE", "IN", "NOT IN"
+    }
+
+    # -------------------------------
+    # Process each filter
     # -------------------------------
     for f in filters_list:
         if not isinstance(f, list) or len(f) != 3:
             continue
 
         field, condition, value = f
-        normalized_field = field.lower().strip()
-        condition_upper = condition.upper()
+
+        normalized_field = str(field).lower().strip()
+        condition_upper = str(condition).upper().strip()
+
+        if condition_upper not in allowed_operators:
+            continue
 
         # -------------------------------
         # DATE_COMPLETED + STATUS LOGIC
         # -------------------------------
         if normalized_field == "date_completed":
+            normalized_value = (
+                str(value).lower().replace("%", "").strip()
+            )
 
-            normalized_value = str(value).lower().replace("%", "").strip()
+            if normalized_value in ["published", "for publish"]:
+                date_condition = get_date_completed_range(
+                    normalized_value
+                )
 
-            if normalized_value in ["published", "for publish",]:
-                date_condition = get_date_completed_range(normalized_value)
                 if date_condition:
+                    # Ensure get_date_completed_range()
+                    # uses p.date_published / other p-prefixed fields.
                     where_clauses.append(date_condition)
-                continue
+
+            continue
+
         # -------------------------------
         # CHILD TABLE FILTER
         # -------------------------------
         if normalized_field in child_field_map:
             child_table, child_col = child_field_map[normalized_field]
 
-            # Normalize date if it's a date field
-            if normalized_field in ["date_of_birth"]:
+            if normalized_field == "date_of_birth":
                 value = normalize_date(str(value))
-                
 
-            # IN / NOT IN
+            child_column = (
+                f"DATE(`{child_col}`)"
+                if normalized_field == "date_of_birth"
+                else f"`{child_col}`"
+            )
+
             if condition_upper in ["IN", "NOT IN"]:
                 if isinstance(value, list):
+                    if not value:
+                        where_clauses.append(
+                            "1=0" if condition_upper == "IN" else "1=1"
+                        )
+                        continue
+
                     placeholders = ", ".join(["%s"] * len(value))
+
                     where_clauses.append(f"""
                         EXISTS (
-                            SELECT 1 FROM `{child_table}`
-                            WHERE `petitioner` = `tabPetitions`.name
-                            AND `{child_col}` {condition_upper} ({placeholders})
+                            SELECT 1
+                            FROM `{child_table}`
+                            WHERE `petitioner` = p.name
+                            AND {child_column} {condition_upper}
+                                ({placeholders})
                         )
                     """)
 
                     params.extend(value)
+
                 else:
                     where_clauses.append(f"""
                         EXISTS (
-                            SELECT 1 FROM `{child_table}`
-                            WHERE `petitioner` = `tabPetitions`.name
-                            AND `{child_col}` {condition_upper} (%s)
+                            SELECT 1
+                            FROM `{child_table}`
+                            WHERE `petitioner` = p.name
+                            AND {child_column} {condition_upper} (%s)
                         )
                     """)
+
                     params.append(value)
+
             else:
-                # normal filter
                 where_clauses.append(f"""
                     EXISTS (
-                        SELECT 1 FROM `{child_table}`
-                        WHERE `petitioner` = `tabPetitions`.name
-                        AND {f'`{child_col}`' if normalized_field not in ["date_of_birth"] else f'DATE(`{child_col}`)'} {condition} %s
+                        SELECT 1
+                        FROM `{child_table}`
+                        WHERE `petitioner` = p.name
+                        AND {child_column} {condition_upper} %s
                     )
                 """)
+
                 params.append(value)
 
-            continue  # move to next filter
+            continue
 
         # -------------------------------
         # NORMAL PARENT FILTER
         # -------------------------------
-        # Normalize date fields
-        if field.lower() in ["creation"]:
-            value = normalize_date(str(value))
-            where_clauses.append(f"DATE(`{field}`) {condition} %s")
-            params.append(value)
+        column = parent_field_map.get(normalized_field)
+
+        # Ignore fields that are not in the whitelist
+        if not column:
             continue
 
+        # Normalize creation date
+        if normalized_field == "creation":
+            value = normalize_date(str(value))
+            column = f"DATE({column})"
+
+        # Empty value: IS NULL OR empty string
         if condition_upper == "=" and value in ["", None]:
             where_clauses.append(
-                f"(`{field}` IS NULL OR `{field}` = '')"
+                f"({column} IS NULL OR {column} = '')"
             )
             continue
 
+        # Empty value: IS NOT NULL AND not empty
         if condition_upper in ["!=", "<>"] and value in ["", None]:
             where_clauses.append(
-                f"(`{field}` IS NOT NULL AND `{field}` != '')"
+                f"({column} IS NOT NULL AND {column} != '')"
             )
             continue
 
         # IN / NOT IN
         if condition_upper in ["IN", "NOT IN"]:
             if isinstance(value, list):
+                if not value:
+                    where_clauses.append(
+                        "1=0" if condition_upper == "IN" else "1=1"
+                    )
+                    continue
+
                 placeholders = ", ".join(["%s"] * len(value))
-                where_clauses.append(f"`{field}` {condition_upper} ({placeholders})")
+
+                where_clauses.append(
+                    f"{column} {condition_upper} ({placeholders})"
+                )
+
                 params.extend(value)
+
             else:
-                where_clauses.append(f"`{field}` {condition_upper} (%s)")
+                where_clauses.append(
+                    f"{column} {condition_upper} (%s)"
+                )
                 params.append(value)
+
         else:
-            where_clauses.append(f"`{field}` {condition} %s")
+            where_clauses.append(
+                f"{column} {condition_upper} %s"
+            )
             params.append(value)
 
     # -------------------------------
     # OR SEARCH
     # -------------------------------
     if search:
-        search_lower = str(search).lower()
-        search_param = f"%{search_lower}%"
-        or_parts = [
-            "LOWER(name) LIKE %s",
-            "LOWER(petitioner_name) LIKE %s",
-            "LOWER(status) LIKE %s",
-            "LOWER(new_lodge) LIKE %s",
-            "LOWER(type) LIKE %s",
-        ]
-        where_clauses.append("(" + " OR ".join(or_parts) + ")")
-        params.extend([search_param] * 5)
+        search_param = f"%{str(search).lower()}%"
 
-    # -------------------------------
-    # OR status filter
-    # -------------------------------
-    # where_clauses.append(
-    #     "(LOWER(overall_status) LIKE '%%active%%' OR LOWER(overall_status) LIKE '%%demitted%%')"
-    # )
+        or_parts = [
+            "LOWER(p.name) LIKE %s",
+            "LOWER(p.petitioner_name) LIKE %s",
+            "LOWER(p.member_name) LIKE %s",
+            "LOWER(p.status) LIKE %s",
+            "LOWER(p.new_lodge) LIKE %s",
+            "LOWER(p.type) LIKE %s",
+        ]
+
+        where_clauses.append(
+            "(" + " OR ".join(or_parts) + ")"
+        )
+
+        params.extend([search_param] * len(or_parts))
 
     # -------------------------------
     # Final WHERE SQL
     # -------------------------------
-    where_sql = " AND ".join(where_clauses) if where_clauses else "1=1"
+    where_sql = (
+        " AND ".join(where_clauses)
+        if where_clauses
+        else "1=1"
+    )
+
+    # -------------------------------
+    # Shared FROM / JOIN
+    # -------------------------------
+    from_sql = """
+        FROM `tabPetitions` p
+
+        LEFT JOIN `tabMembers` m
+            ON m.name = p.member
+
+        LEFT JOIN `tabPetitioners List` pt
+            ON pt.name = p.petitioner
+    """
+
+    # -------------------------------
+    # ORDER BY whitelist
+    # -------------------------------
+    order_map = {
+        "name": "p.name",
+        "status": "p.status",
+        "type": "p.type",
+        "creation": "p.creation",
+        "presented": "p.presented",
+        "elected": "p.elected",
+        "date_published": "p.date_published",
+        "petitioner_name": "p.petitioner_name",
+        "new_lodge": "p.new_lodge",
+
+        # Sort using the linked DocType surnames
+        "last_name": """
+            LOWER(TRIM(
+                COALESCE(
+                    NULLIF(m.last_name, ''),
+                    NULLIF(pt.last_name, '')
+                )
+            ))
+        """,
+    }
+
+    # Parse "field direction"
+    order_parts = str(order_by).strip().split()
+
+    sort_field = order_parts[0].lower() if order_parts else "last_name"
+    sort_direction = (
+        order_parts[1].upper()
+        if len(order_parts) > 1
+        else "ASC"
+    )
+
+    if sort_field not in order_map:
+        sort_field = "last_name"
+
+    if sort_direction not in ["ASC", "DESC"]:
+        sort_direction = "ASC"
+
+    order_sql = f"""
+        {order_map[sort_field]} {sort_direction},
+        p.creation DESC,
+        p.name DESC
+    """
 
     # -------------------------------
     # COUNT MODE
     # -------------------------------
-    if not limit:
-        count = frappe.db.sql(
+    if limit is None:
+        result = frappe.db.sql(
             f"""
-            SELECT COUNT(*) AS total
-            FROM `tabPetitions`
+            SELECT COUNT(DISTINCT p.name) AS total
+            {from_sql}
             WHERE {where_sql}
             """,
             params,
             as_dict=True
         )
-        return {"count": count[0].total}
+
+        return {"count": result[0]["total"] if result else 0}
 
     # -------------------------------
     # PAGINATION MODE
     # -------------------------------
+    limit = int(limit)
+    limit_start = int(limit_start)
+
     data = frappe.db.sql(
         f"""
         SELECT
-            name, status, type, petitioner_name, new_lodge, new_lodge_no, new_lodge_name, type, petitioner, creation, presented, elected, date_of_birth, residence_address, occupation, member_name, member, date_published
-        FROM `tabPetitions`
+            p.name,
+            p.status,
+            p.type,
+            p.petitioner_name,
+            p.new_lodge,
+            p.new_lodge_no,
+            p.new_lodge_name,
+            p.petitioner,
+            p.creation,
+            p.presented,
+            p.elected,
+            p.date_of_birth,
+            p.residence_address,
+            p.occupation,
+            p.member_name,
+            p.member,
+            p.date_published,
+
+            COALESCE(
+                NULLIF(m.last_name, ''),
+                NULLIF(pt.last_name, '')
+            ) AS last_name
+        {from_sql}
+
         WHERE {where_sql}
-        ORDER BY {order_by}
+
+        ORDER BY {order_sql}
+
         LIMIT %s OFFSET %s
         """,
         params + [limit, limit_start],
         as_dict=True
     )
 
-    # Fetch history_logs child rows in one query
+    # -------------------------------
+    # Fetch history_logs child rows
+    # -------------------------------
     if data:
         names = [r["name"] for r in data]
         placeholders = ", ".join(["%s"] * len(names))
+
         logs = frappe.db.sql(
             f"""
-            SELECT parent, participant, action, remarks, date_completed
+            SELECT
+                parent,
+                participant,
+                action,
+                remarks,
+                date_completed
             FROM `tabHistory Logs`
             WHERE parent IN ({placeholders})
             ORDER BY creation ASC
@@ -1724,18 +2333,15 @@ def search_petition(filters: str = "[]", search: str = "", limit: int = None,
             as_dict=True
         )
 
-        # Group by parent
         logs_map = {}
+
         for log in logs:
             logs_map.setdefault(log["parent"], []).append(log)
 
         for row in data:
             row["history_logs"] = logs_map.get(row["name"], [])
 
-
     return {"data": data}
-
-
 @frappe.whitelist()
 def search_petition_circular():
 
