@@ -16,7 +16,9 @@
   "status",
   "control_number",
   "constitution_date",
-  "institution_date"
+  "institution_date",
+  "venue",
+  "lodge_seal"
  ],
  "fields": [
   {
@@ -70,12 +72,22 @@
    "fieldname": "institution_date",
    "fieldtype": "Date",
    "label": "Institution Date"
+  },
+  {
+   "fieldname": "venue",
+   "fieldtype": "Data",
+   "label": "Venue"
+  },
+  {
+   "fieldname": "lodge_seal",
+   "fieldtype": "Attach",
+   "label": "Lodge Seal"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-08 02:48:41.299421",
+ "modified": "2026-11-29 15:33:38.177771",
  "modified_by": "Administrator",
  "module": "Masonic Administration Platform",
  "name": "Lodge List",

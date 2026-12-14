@@ -276,24 +276,57 @@ def get_lodge_members(lodge_no):
         SELECT DISTINCT
             m.name,
             m.full_name,
+            m.last_name,
             m.id_number,
             m.member_key,
             m.overall_status,
             m.past_master,
             m.past_master_year,
             ol.lodge_type,
-            ol.status AS lodge_status
+            ol.status AS lodge_status,
+
+            CASE
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM `tabMasonic Service Records` msr
+                    WHERE msr.parent = m.name
+                    AND msr.lodge_no = %(lodge_no)s
+                    AND (
+                        UPPER(COALESCE(msr.record_value, '')) LIKE '%%HONORARY%%'
+                        OR UPPER(COALESCE(msr.record_value, '')) LIKE '%%HM%%'
+                        OR UPPER(COALESCE(msr.record_value, '')) LIKE '%%HON%%'
+                    )
+                )
+                THEN 1
+                ELSE 0
+            END AS has_honorary_service_record
+
         FROM `tabMembers` m
+
         LEFT JOIN `tabLodges` ol
             ON ol.parent = m.name
             AND ol.lodge_no = %(lodge_no)s
-            # AND ol.status = 'Active'
+
         WHERE
-            # m.overall_status = 'Active'
-            # AND (
             m.lodge = %(lodge_no)s
+
             OR ol.parent IS NOT NULL
-            # )
+
+            OR EXISTS (
+                SELECT 1
+                FROM `tabMasonic Service Records` msr
+                WHERE msr.parent = m.name
+                AND msr.lodge_no = %(lodge_no)s
+                AND (
+                    UPPER(COALESCE(msr.record_value, '')) LIKE '%%HONORARY%%'
+                    OR UPPER(COALESCE(msr.record_value, '')) LIKE '%%HM%%'
+                    OR UPPER(COALESCE(msr.record_value, '')) LIKE '%%HON%%'
+                )
+            )
+
+        ORDER BY
+            m.last_name ASC,
+            m.full_name ASC
         """,
         {"lodge_no": lodge_no},
         as_dict=True,
@@ -313,9 +346,14 @@ def get_lodge_members(lodge_no):
 
     for row in rows:
         name = row["name"]
-        lodge_type = (row.get("lodge_type") or "").lower()
+
+        lodge_type = (row.get("lodge_type") or "").strip().lower()
         status = (row.get("overall_status") or "").strip().lower()
         lodge_status = (row.get("lodge_status") or "").strip().lower()
+
+        has_honorary_record = bool(
+            row.get("has_honorary_service_record")
+        )
 
         member_data = {
             "name": name,
@@ -329,10 +367,15 @@ def get_lodge_members(lodge_no):
 
         # Normal active members
         if lodge_status == "active" or status == "active":
-            if lodge_status == "active" and lodge_type == "honorary":
+
+            if (
+                (lodge_status == "active" and lodge_type == "honorary")
+                or has_honorary_record
+            ):
                 honorary_members[name] = member_data
             else:
                 members[name] = member_data
+
         elif status not in excluded_restore_statuses:
             restore_members[name] = member_data
 
@@ -341,7 +384,6 @@ def get_lodge_members(lodge_no):
         "honoraryMembers": list(honorary_members.values()),
         "restoreMembers": list(restore_members.values()),
     }
-
     
 ACTION_NO_ACTION = "No Action"
 ACTION_FOR_SUSPENSION = "For Suspension"

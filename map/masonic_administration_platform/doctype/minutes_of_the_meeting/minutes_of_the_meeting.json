@@ -57,6 +57,8 @@
   "minutes_of_past_meetings",
   "approved_mom_from_previous_meeting",
   "approved_previous_mom_table",
+  "previous_meeting_date",
+  "wm_approval_date",
   "secretarys_report",
   "bills_of_payments",
   "treasurers_report",
@@ -155,12 +157,12 @@
   },
   {
    "fieldname": "secretarys_report",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Secretary's Report"
   },
   {
    "fieldname": "treasurers_report",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Treasurer's Report"
   },
   {
@@ -175,12 +177,12 @@
   },
   {
    "fieldname": "opening_on_the_third_degree",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Opening on the Third Degree"
   },
   {
    "fieldname": "acknowledgement",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Acknowledgement"
   },
   {
@@ -190,17 +192,17 @@
   },
   {
    "fieldname": "minutes_of_past_meetings",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Minutes of Past Meetings"
   },
   {
    "fieldname": "bills_of_payments",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Bills of Payments"
   },
   {
    "fieldname": "committee_summary",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "hidden": 1,
    "label": "Summary"
   },
@@ -211,17 +213,17 @@
   },
   {
    "fieldname": "masonic_education_by_brother_of_the_lodge",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Masonic Education by a Brother of the Lodge"
   },
   {
    "fieldname": "masonic_education_by_dgl_or_district_official",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Masonic Education by the DGL and/or District Official"
   },
   {
    "fieldname": "address_of_visiting_dignitary",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Address of Visiting Dignitary"
   },
   {
@@ -254,7 +256,7 @@
   },
   {
    "fieldname": "matters_arising_from_previous_meeting",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Matters Arising from Previous Meeting"
   },
   {
@@ -269,12 +271,12 @@
   },
   {
    "fieldname": "announcement",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Announcement"
   },
   {
    "fieldname": "remarks_from_the_floor",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Remarks from the Floor"
   },
   {
@@ -284,7 +286,7 @@
   },
   {
    "fieldname": "conferral_notes",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Conferral Notes"
   },
   {
@@ -298,17 +300,17 @@
   },
   {
    "fieldname": "gli_remarks",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Grand Lodge Inspector's Remarks"
   },
   {
    "fieldname": "dgl_remarks",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "District Grand Lecturer's Remarks"
   },
   {
    "fieldname": "ddgm_remarks",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "District Deputy Grand Master's Remarks"
   },
   {
@@ -318,7 +320,7 @@
   },
   {
    "fieldname": "closing_remarks",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Closing Remarks"
   },
   {
@@ -462,7 +464,7 @@
   },
   {
    "fieldname": "heraldry",
-   "fieldtype": "Small Text",
+   "fieldtype": "HTML Editor",
    "label": "Heraldry"
   },
   {
@@ -665,12 +667,22 @@
    "fieldtype": "Table",
    "label": "Dispensation",
    "options": "Dispensation"
+  },
+  {
+   "fieldname": "previous_meeting_date",
+   "fieldtype": "Date",
+   "label": "Previous Meeting Date"
+  },
+  {
+   "fieldname": "wm_approval_date",
+   "fieldtype": "Date",
+   "label": "WM Approval Date"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-27 18:21:35.849951",
+ "modified": "2026-11-30 17:38:13.932709",
  "modified_by": "Administrator",
  "module": "Masonic Administration Platform",
  "name": "Minutes of the Meeting",
